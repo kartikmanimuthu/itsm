@@ -1,0 +1,464 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── TENANT ──────────────────────────────────────────────────────────────────
+
+model Tenant {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  plan      String   @default("starter")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users         User[]
+  tickets       Ticket[]
+  problems      Problem[]
+  changes       ChangeRequest[]
+  assets        Asset[]
+  catalogItems  CatalogItem[]
+  kbArticles    KbArticle[]
+  slaPolicies   SlaPolicy[]
+  teams         Team[]
+  categories    Category[]
+  announcements Announcement[]
+}
+
+// ─── USER / AUTH ─────────────────────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  tenantId      String
+  name          String?
+  email         String
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?
+  role          Role      @default(END_USER)
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  accounts        Account[]
+  sessions        Session[]
+  assignedTickets Ticket[]        @relation("AssignedTo")
+  createdTickets  Ticket[]        @relation("CreatedBy")
+  teamMemberships TeamMember[]
+  kbArticles      KbArticle[]
+  changeRequests  ChangeRequest[]
+  approvals       Approval[]
+  notifications   Notification[]
+
+  @@unique([tenantId, email])
+}
+
+enum Role {
+  MSP_SUPER_ADMIN
+  IT_ADMIN
+  IT_TECHNICIAN
+  CHANGE_MANAGER
+  PROBLEM_MANAGER
+  END_USER
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ─── TEAMS ───────────────────────────────────────────────────────────────────
+
+model Team {
+  id       String @id @default(cuid())
+  tenantId String
+  name     String
+
+  tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  members TeamMember[]
+  tickets Ticket[]
+
+  @@unique([tenantId, name])
+}
+
+model TeamMember {
+  id     String @id @default(cuid())
+  teamId String
+  userId String
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+}
+
+// ─── CATEGORY ────────────────────────────────────────────────────────────────
+
+model Category {
+  id       String  @id @default(cuid())
+  tenantId String
+  name     String
+  parentId String?
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryTree")
+  tickets  Ticket[]
+}
+
+// ─── SLA ─────────────────────────────────────────────────────────────────────
+
+model SlaPolicy {
+  id                String   @id @default(cuid())
+  tenantId          String
+  name              String
+  priority          Priority
+  responseMinutes   Int
+  resolutionMinutes Int
+  businessHoursOnly Boolean  @default(true)
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tickets Ticket[]
+}
+
+// ─── TICKET (INCIDENT) ───────────────────────────────────────────────────────
+
+model Ticket {
+  id           String       @id @default(cuid())
+  tenantId     String
+  number       Int
+  title        String
+  description  String       @db.Text
+  status       TicketStatus @default(OPEN)
+  priority     Priority     @default(MEDIUM)
+  impact       Impact       @default(MEDIUM)
+  urgency      Urgency      @default(MEDIUM)
+  categoryId   String?
+  assignedToId String?
+  teamId       String?
+  createdById  String
+  slaPolicyId  String?
+  slaBreached  Boolean      @default(false)
+  slaDueAt     DateTime?
+  onHoldUntil  DateTime?
+  parentId     String?
+  closedAt     DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assignedTo  User?       @relation("AssignedTo", fields: [assignedToId], references: [id])
+  createdBy   User        @relation("CreatedBy", fields: [createdById], references: [id])
+  team        Team?       @relation(fields: [teamId], references: [id])
+  category    Category?   @relation(fields: [categoryId], references: [id])
+  slaPolicy   SlaPolicy?  @relation(fields: [slaPolicyId], references: [id])
+  parent      Ticket?     @relation("TicketTree", fields: [parentId], references: [id])
+  children    Ticket[]    @relation("TicketTree")
+  comments    Comment[]
+  attachments Attachment[]
+  activities  Activity[]
+
+  @@unique([tenantId, number])
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  PENDING
+  RESOLVED
+  CLOSED
+}
+
+enum Priority {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum Impact {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum Urgency {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+// ─── COMMENT ─────────────────────────────────────────────────────────────────
+
+model Comment {
+  id        String   @id @default(cuid())
+  ticketId  String
+  authorId  String
+  body      String   @db.Text
+  internal  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+}
+
+// ─── ATTACHMENT ──────────────────────────────────────────────────────────────
+
+model Attachment {
+  id        String   @id @default(cuid())
+  ticketId  String
+  filename  String
+  url       String
+  size      Int
+  createdAt DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+}
+
+// ─── ACTIVITY LOG ────────────────────────────────────────────────────────────
+
+model Activity {
+  id        String   @id @default(cuid())
+  ticketId  String
+  actorId   String
+  action    String
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+}
+
+// ─── PROBLEM ─────────────────────────────────────────────────────────────────
+
+model Problem {
+  id           String        @id @default(cuid())
+  tenantId     String
+  title        String
+  description  String        @db.Text
+  status       ProblemStatus @default(OPEN)
+  rootCause    String?       @db.Text
+  workaround   String?       @db.Text
+  isKnownError Boolean       @default(false)
+  ownerId      String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+enum ProblemStatus {
+  OPEN
+  INVESTIGATION
+  KNOWN_ERROR
+  RESOLVED
+  CLOSED
+}
+
+// ─── CHANGE REQUEST ──────────────────────────────────────────────────────────
+
+model ChangeRequest {
+  id                 String       @id @default(cuid())
+  tenantId           String
+  title              String
+  type               ChangeType
+  status             ChangeStatus @default(DRAFT)
+  description        String       @db.Text
+  riskAssessment     String?      @db.Text
+  impactAnalysis     String?      @db.Text
+  rollbackPlan       String?      @db.Text
+  implementationPlan String?      @db.Text
+  scheduledStart     DateTime?
+  scheduledEnd       DateTime?
+  requestedById      String
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  requestedBy User       @relation(fields: [requestedById], references: [id])
+  approvals   Approval[]
+}
+
+enum ChangeType {
+  STANDARD
+  NORMAL
+  EMERGENCY
+}
+
+enum ChangeStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model Approval {
+  id              String         @id @default(cuid())
+  changeRequestId String
+  approverId      String
+  status          ApprovalStatus @default(PENDING)
+  comment         String?
+  decidedAt       DateTime?
+  createdAt       DateTime       @default(now())
+
+  changeRequest ChangeRequest @relation(fields: [changeRequestId], references: [id], onDelete: Cascade)
+  approver      User          @relation(fields: [approverId], references: [id])
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// ─── ASSET ───────────────────────────────────────────────────────────────────
+
+model Asset {
+  id           String      @id @default(cuid())
+  tenantId     String
+  name         String
+  type         AssetType
+  status       AssetStatus @default(IN_STOCK)
+  serialNumber String?
+  assignedToId String?
+  location     String?
+  department   String?
+  purchaseDate DateTime?
+  warrantyEnd  DateTime?
+  cost         Float?
+  meta         Json?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+enum AssetType {
+  HARDWARE
+  SOFTWARE
+  VIRTUAL_MACHINE
+  CLOUD_RESOURCE
+}
+
+enum AssetStatus {
+  ORDERED
+  IN_STOCK
+  DEPLOYED
+  IN_REPAIR
+  RETIRED
+  DISPOSED
+}
+
+// ─── SERVICE CATALOG ─────────────────────────────────────────────────────────
+
+model CatalogItem {
+  id               String   @id @default(cuid())
+  tenantId         String
+  name             String
+  description      String   @db.Text
+  icon             String?
+  categoryId       String?
+  estimatedDays    Int      @default(1)
+  requiresApproval Boolean  @default(false)
+  active           Boolean  @default(true)
+  formSchema       Json?
+  createdAt        DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// ─── KNOWLEDGE BASE ──────────────────────────────────────────────────────────
+
+model KbArticle {
+  id         String          @id @default(cuid())
+  tenantId   String
+  title      String
+  body       String          @db.Text
+  status     KbArticleStatus @default(DRAFT)
+  authorId   String
+  viewCount  Int             @default(0)
+  thumbsUp   Int             @default(0)
+  thumbsDown Int             @default(0)
+  tags       String[]
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  author User   @relation(fields: [authorId], references: [id])
+}
+
+enum KbArticleStatus {
+  DRAFT
+  UNDER_REVIEW
+  PUBLISHED
+  ARCHIVED
+}
+
+// ─── NOTIFICATION ────────────────────────────────────────────────────────────
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  body      String
+  read      Boolean  @default(false)
+  link      String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ─── ANNOUNCEMENT ────────────────────────────────────────────────────────────
+
+model Announcement {
+  id        String    @id @default(cuid())
+  tenantId  String
+  title     String
+  body      String
+  active    Boolean   @default(true)
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
