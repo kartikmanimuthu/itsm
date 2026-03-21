@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import type { Tenant } from "@prisma/client";
+import type { Tenant } from "@/app/generated/prisma";
 
 export async function getTenantBySlug(slug: string): Promise<Tenant | null> {
   return prisma.tenant.findUnique({ where: { slug, active: true } });
