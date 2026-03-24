@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/lib/button-variants";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import Link from "next/link";
 import { Plus, Clock } from "lucide-react";
@@ -12,10 +12,17 @@ export default async function CatalogPage() {
   const session = await auth();
   const tenantId = (session?.user as any)?.tenantId as string;
 
-  const items = await prisma.catalogItem.findMany({
+  const userRole = (session?.user as any)?.role as string;
+
+  const allItems = await prisma.catalogItem.findMany({
     where: { tenantId, active: true },
     orderBy: { name: "asc" },
   }) as CatalogItem[];
+
+  // Filter by visibility roles - show item if visibilityRoles is empty (visible to all) or includes user's role
+  const items = allItems.filter((item) =>
+    item.visibilityRoles.length === 0 || item.visibilityRoles.includes(userRole as any)
+  );
 
   return (
     <div className="space-y-4">

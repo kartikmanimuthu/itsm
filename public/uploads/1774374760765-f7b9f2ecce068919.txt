@@ -1,0 +1,74 @@
+ASHOK KUMAR JANGIR
+Hybrid IT Network and Cloud Security Engineer
+6+ Years Experience
+
+================================================================================================
+
+PROFESSIONAL SUMMARY
+
+Ashok Kumar Jangir is a Hybrid IT Network and Cloud Security Engineer with over 6 years of experience. He is proficient in securing enterprise Datacenters and multi-cloud environments (AWS, Oracle).
+
+================================================================================================
+
+CORE EXPERTISE
+
+FIREWALLS & SECURITY
+- Policy Management: Manages and configures policies on Palo Alto, Fortinet, and Cisco firewalls
+- Cloud Security: Handles AWS Firewall troubleshooting, F5 XC/Silverline WAF administration
+- Access Control: Implements Zero Trust Network Access (ZTNA) with MFA
+
+CLOUD PLATFORMS
+- AWS Expertise: VPC, Transit Gateway, Direct Connect, VPN infrastructure provisioning and maintenance
+- Oracle Cloud: VCN, DRG, VPN services
+- Multi-cloud Environment: Experienced with both AWS and Oracle Cloud platforms
+
+NETWORKING
+- Switch Management: Manages Cisco Nexus, Brocade, and Arista switches
+- Connectivity: LAN/WAN connectivity and routing protocols (BGP, EIGRP)
+- Infrastructure: Enterprise datacenter networking
+
+COMPLIANCE & AUDITS
+- Security Assessment: Conducts Vulnerability Assessments using Nessus Tenable VA
+- Compliance Standards: Ensures compliance with RBI Audit and PCI-DSS requirements
+
+================================================================================================
+
+KEY EXPERIENCE
+
+SENIOR MANAGER - DC NETWORK IT
+AU Small Finance Bank | Since July 2022
+
+Responsibilities:
+- Firewall management and policy configuration
+- AWS/Oracle cloud services administration
+- Load Balancer/WAF administration
+- ZTNA implementation and management
+- Compliance audits and reporting
+
+NETWORK ADMINISTRATOR
+TCS | April 2021 to July 2022
+
+Responsibilities:
+- Managed Cisco FMC/FTD systems
+- Azure Firewall policies administration
+- F5 ASM implementation and management
+- Symantec WSS for web security and malware analysis
+
+================================================================================================
+
+CERTIFICATIONS & TRAINING
+
+CCNA & CCNP (Security)
+AWS Cloud Practitioner
+F5 ASM
+SCTA
+
+================================================================================================
+
+TECHNICAL SKILLS SUMMARY
+
+Security: Palo Alto, Fortinet, Cisco firewalls, AWS Firewall, F5 WAF
+Cloud: AWS (VPC, Transit Gateway, Direct Connect), Oracle Cloud (VCN, DRG)
+Networking: Cisco Nexus, Brocade, Arista, BGP, EIGRP
+Compliance: RBI Audit, PCI-DSS, Vulnerability Assessment
+Access Control: Zero Trust Network Access (ZTNA), Multi-Factor Authentication (MFA)

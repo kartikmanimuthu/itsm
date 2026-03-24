@@ -16,25 +16,11 @@ export default async function ChangeDetailPage({ params }: { params: Promise<{ i
         include: { approver: { select: { name: true, email: true } } },
         orderBy: { createdAt: "asc" },
       },
+      pir: true,
     },
   });
 
   if (!change) notFound();
-
-  // Extract PIR data from description
-  let pirOutcome = "";
-  let pirNotes = "";
-  let description = change.description;
-  const pirMarker = "\n---PIR---\n";
-  if (description.includes(pirMarker)) {
-    const [baseDesc, pirJson] = description.split(pirMarker);
-    description = baseDesc;
-    try {
-      const pirData = JSON.parse(pirJson);
-      pirOutcome = pirData.outcome ?? "";
-      pirNotes = pirData.pirNotes ?? "";
-    } catch { /* ignore */ }
-  }
 
   return (
     <ChangeDetailClient
@@ -43,7 +29,7 @@ export default async function ChangeDetailPage({ params }: { params: Promise<{ i
         title: change.title,
         type: change.type,
         status: change.status,
-        description,
+        description: change.description,
         riskAssessment: change.riskAssessment,
         impactAnalysis: change.impactAnalysis,
         rollbackPlan: change.rollbackPlan,
@@ -58,8 +44,12 @@ export default async function ChangeDetailPage({ params }: { params: Promise<{ i
           approver: a.approver,
         })),
         createdAt: change.createdAt.toISOString(),
-        pirOutcome,
-        pirNotes,
+        pir: change.pir ? {
+          id: change.pir.id,
+          outcome: change.pir.outcome,
+          notes: change.pir.notes,
+          completedAt: change.pir.completedAt?.toISOString() ?? null,
+        } : null,
       }}
     />
   );

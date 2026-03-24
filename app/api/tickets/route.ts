@@ -1,6 +1,10 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { calculatePriority } from "@/lib/priority-matrix";
+import { autoAssignTicket } from "@/lib/auto-assign";
+import { calculateSlaDueAt } from "@/lib/sla";
+import type { Impact, Urgency } from "@/app/generated/prisma";
 
 export async function GET() {
   const session = await auth();
@@ -27,9 +31,23 @@ export async function POST(req: Request) {
   const userId = (session.user as any).id as string;
 
   const body = await req.json();
-  const { title, description, priority, impact, urgency, categoryId, assignedToId, teamId } = body;
+  const { title, description, impact, urgency, categoryId, assignedToId, teamId, cc } = body;
 
   if (!title) return NextResponse.json({ error: "Title required" }, { status: 400 });
+
+  // Auto-calculate priority from Impact × Urgency
+  const impactVal: Impact = impact ?? "MEDIUM";
+  const urgencyVal: Urgency = urgency ?? "MEDIUM";
+  const priority = calculatePriority(impactVal, urgencyVal);
+
+  // Auto-assign if no explicit assignment
+  let finalAssignedToId = assignedToId ?? null;
+  let finalTeamId = teamId ?? null;
+  if (!finalAssignedToId) {
+    const assignment = await autoAssignTicket(tenantId, categoryId ?? null);
+    finalAssignedToId = assignment.assignedToId;
+    finalTeamId = finalTeamId ?? assignment.teamId;
+  }
 
   // Auto-increment ticket number per tenant
   const last = await prisma.ticket.findFirst({
@@ -39,19 +57,32 @@ export async function POST(req: Request) {
   });
   const number = (last?.number ?? 0) + 1;
 
+  // Find matching SLA policy
+  const slaPolicy = await prisma.slaPolicy.findFirst({
+    where: { tenantId, priority },
+  });
+
+  let slaDueAt: Date | undefined;
+  if (slaPolicy) {
+    slaDueAt = calculateSlaDueAt(new Date(), slaPolicy.resolutionMinutes, slaPolicy.businessHoursOnly);
+  }
+
   const ticket = await prisma.ticket.create({
     data: {
       tenantId,
       number,
       title,
       description: description ?? "",
-      priority: priority ?? "MEDIUM",
-      impact: impact ?? "MEDIUM",
-      urgency: urgency ?? "MEDIUM",
+      priority,
+      impact: impactVal,
+      urgency: urgencyVal,
       categoryId: categoryId ?? null,
-      assignedToId: assignedToId ?? null,
-      teamId: teamId ?? null,
+      assignedToId: finalAssignedToId,
+      teamId: finalTeamId,
       createdById: userId,
+      slaPolicyId: slaPolicy?.id ?? null,
+      slaDueAt: slaDueAt ?? null,
+      cc: cc ?? [],
     },
   });
 
@@ -59,6 +90,20 @@ export async function POST(req: Request) {
   await prisma.activity.create({
     data: { ticketId: ticket.id, actorId: userId, action: "created" },
   });
+
+  // Create notification for assigned user
+  if (finalAssignedToId) {
+    await prisma.notification.create({
+      data: {
+        tenantId,
+        userId: finalAssignedToId,
+        type: "TICKET_ASSIGNED",
+        title: `Ticket #${number} assigned to you`,
+        body: title,
+        link: `/tickets/${ticket.id}`,
+      },
+    });
+  }
 
   return NextResponse.json(ticket, { status: 201 });
 }

@@ -24,13 +24,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  const tenantId = (session.user as any).tenantId as string;
+
   const { userId, title, body, link } = await req.json();
   if (!userId || !title || !body) {
     return NextResponse.json({ error: "userId, title, and body are required" }, { status: 400 });
   }
 
   const notification = await prisma.notification.create({
-    data: { userId, title, body, link: link ?? null },
+    data: { tenantId, userId, title, body, link: link ?? null },
   });
   return NextResponse.json(notification, { status: 201 });
 }

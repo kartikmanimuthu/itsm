@@ -30,11 +30,16 @@ export async function POST(req: Request) {
 
   if (!title) return NextResponse.json({ error: "Title required" }, { status: 400 });
 
+  const changeType = type ?? "STANDARD";
+
+  // Standard changes auto-approve
+  const autoApprove = changeType === "STANDARD";
+
   const change = await prisma.changeRequest.create({
     data: {
       tenantId,
       title,
-      type: type ?? "STANDARD",
+      type: changeType,
       description: description ?? "",
       riskAssessment: riskAssessment ?? null,
       impactAnalysis: impactAnalysis ?? null,
@@ -43,8 +48,24 @@ export async function POST(req: Request) {
       scheduledStart: scheduledStart ? new Date(scheduledStart) : null,
       scheduledEnd: scheduledEnd ? new Date(scheduledEnd) : null,
       requestedById: userId,
+      status: autoApprove ? "APPROVED" : "DRAFT",
     },
   });
+
+  // For non-standard changes, create approval requests from CAB team members
+  if (!autoApprove) {
+    const cabTeams = await prisma.team.findMany({
+      where: { tenantId, isCAB: true },
+      include: { members: { include: { user: true } } },
+    });
+    for (const team of cabTeams) {
+      for (const member of team.members) {
+        await prisma.approval.create({
+          data: { changeRequestId: change.id, approverId: member.userId },
+        });
+      }
+    }
+  }
 
   return NextResponse.json(change, { status: 201 });
 }

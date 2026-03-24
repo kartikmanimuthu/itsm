@@ -1,12 +1,9 @@
-import { prisma } from "@/lib/prisma";
-import type { Tenant } from "@/app/generated/prisma";
+import { headers } from "next/headers";
 
-export async function getTenantBySlug(slug: string): Promise<Tenant | null> {
-  return prisma.tenant.findUnique({ where: { slug, active: true } });
-}
-
-export async function getTenantFromHost(host: string): Promise<Tenant | null> {
-  // e.g. acme.itsm.app → slug = "acme"
-  const slug = host.split(".")[0];
-  return getTenantBySlug(slug);
+/**
+ * Get the tenant slug from the request headers (set by middleware).
+ */
+export async function getTenantSlug(): Promise<string | null> {
+  const h = await headers();
+  return h.get("x-tenant-slug");
 }

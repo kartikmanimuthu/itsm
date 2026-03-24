@@ -21,17 +21,25 @@ model Tenant {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users         User[]
-  tickets       Ticket[]
-  problems      Problem[]
-  changes       ChangeRequest[]
-  assets        Asset[]
-  catalogItems  CatalogItem[]
-  kbArticles    KbArticle[]
-  slaPolicies   SlaPolicy[]
-  teams         Team[]
-  categories    Category[]
-  announcements Announcement[]
+  users            User[]
+  tickets          Ticket[]
+  problems         Problem[]
+  changes          ChangeRequest[]
+  assets           Asset[]
+  catalogItems     CatalogItem[]
+  kbArticles       KbArticle[]
+  slaPolicies      SlaPolicy[]
+  teams            Team[]
+  categories       Category[]
+  announcements    Announcement[]
+  holidayCalendars HolidayCalendar[]
+  freezeWindows    FreezeWindow[]
+  webhookConfigs   WebhookConfig[]
+  apiKeys          ApiKey[]
+  notifications    Notification[]
+  ciRelationships  CiRelationship[]
+  pirs             Pir[]
+  csatSurveys      CsatSurvey[]
 }
 
 // ─── USER / AUTH ─────────────────────────────────────────────────────────────
@@ -59,6 +67,10 @@ model User {
   changeRequests  ChangeRequest[]
   approvals       Approval[]
   notifications   Notification[]
+  ownedProblems   Problem[]       @relation("ProblemOwner")
+  comments        Comment[]
+  activities      Activity[]
+  csatSurveys     CsatSurvey[]
 
   @@unique([tenantId, email])
 }
@@ -111,9 +123,11 @@ model VerificationToken {
 // ─── TEAMS ───────────────────────────────────────────────────────────────────
 
 model Team {
-  id       String @id @default(cuid())
+  id       String  @id @default(cuid())
   tenantId String
   name     String
+  isCAB    Boolean @default(false)
+  quorum   Int     @default(1)
 
   tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   members TeamMember[]
@@ -145,6 +159,7 @@ model Category {
   parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
   children Category[] @relation("CategoryTree")
   tickets  Ticket[]
+  problems Problem[]
 }
 
 // ─── SLA ─────────────────────────────────────────────────────────────────────
@@ -157,9 +172,21 @@ model SlaPolicy {
   responseMinutes   Int
   resolutionMinutes Int
   businessHoursOnly Boolean  @default(true)
+  escalationRules   Json?
 
   tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   tickets Ticket[]
+}
+
+model HolidayCalendar {
+  id       String   @id @default(cuid())
+  tenantId String
+  date     DateTime
+  name     String
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, date])
 }
 
 // ─── TICKET (INCIDENT) ───────────────────────────────────────────────────────
@@ -181,23 +208,32 @@ model Ticket {
   slaPolicyId  String?
   slaBreached  Boolean      @default(false)
   slaDueAt     DateTime?
+  slaPausedAt  DateTime?
   onHoldUntil  DateTime?
+  onHoldReason String?
   parentId     String?
+  problemId    String?
+  mergedIntoId String?
+  cc           String[]
   closedAt     DateTime?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
-  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  assignedTo  User?       @relation("AssignedTo", fields: [assignedToId], references: [id])
-  createdBy   User        @relation("CreatedBy", fields: [createdById], references: [id])
-  team        Team?       @relation(fields: [teamId], references: [id])
-  category    Category?   @relation(fields: [categoryId], references: [id])
-  slaPolicy   SlaPolicy?  @relation(fields: [slaPolicyId], references: [id])
-  parent      Ticket?     @relation("TicketTree", fields: [parentId], references: [id])
-  children    Ticket[]    @relation("TicketTree")
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assignedTo  User?        @relation("AssignedTo", fields: [assignedToId], references: [id])
+  createdBy   User         @relation("CreatedBy", fields: [createdById], references: [id])
+  team        Team?        @relation(fields: [teamId], references: [id])
+  category    Category?    @relation(fields: [categoryId], references: [id])
+  slaPolicy   SlaPolicy?   @relation(fields: [slaPolicyId], references: [id])
+  parent      Ticket?      @relation("TicketTree", fields: [parentId], references: [id])
+  children    Ticket[]     @relation("TicketTree")
+  problem     Problem?     @relation(fields: [problemId], references: [id])
+  mergedInto  Ticket?      @relation("TicketMerge", fields: [mergedIntoId], references: [id])
+  mergedFrom  Ticket[]     @relation("TicketMerge")
   comments    Comment[]
   attachments Attachment[]
   activities  Activity[]
+  csatSurvey  CsatSurvey?
 
   @@unique([tenantId, number])
 }
@@ -240,19 +276,22 @@ model Comment {
   createdAt DateTime @default(now())
 
   ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author User   @relation(fields: [authorId], references: [id])
 }
 
 // ─── ATTACHMENT ──────────────────────────────────────────────────────────────
 
 model Attachment {
   id        String   @id @default(cuid())
-  ticketId  String
+  ticketId  String?
+  problemId String?
   filename  String
   url       String
   size      Int
   createdAt DateTime @default(now())
 
-  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticket  Ticket?  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  problem Problem? @relation(fields: [problemId], references: [id], onDelete: Cascade)
 }
 
 // ─── ACTIVITY LOG ────────────────────────────────────────────────────────────
@@ -266,6 +305,23 @@ model Activity {
   createdAt DateTime @default(now())
 
   ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actor  User   @relation(fields: [actorId], references: [id])
+}
+
+// ─── CSAT SURVEY ────────────────────────────────────────────────────────────
+
+model CsatSurvey {
+  id        String   @id @default(cuid())
+  tenantId  String
+  ticketId  String   @unique
+  userId    String
+  rating    Int
+  comment   String?  @db.Text
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id])
 }
 
 // ─── PROBLEM ─────────────────────────────────────────────────────────────────
@@ -276,14 +332,21 @@ model Problem {
   title        String
   description  String        @db.Text
   status       ProblemStatus @default(OPEN)
+  impact       Impact        @default(MEDIUM)
+  categoryId   String?
   rootCause    String?       @db.Text
   workaround   String?       @db.Text
   isKnownError Boolean       @default(false)
+  expiryDate   DateTime?
   ownerId      String?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner       User?        @relation("ProblemOwner", fields: [ownerId], references: [id])
+  category    Category?    @relation(fields: [categoryId], references: [id])
+  tickets     Ticket[]
+  attachments Attachment[]
 }
 
 enum ProblemStatus {
@@ -316,6 +379,7 @@ model ChangeRequest {
   tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   requestedBy User       @relation(fields: [requestedById], references: [id])
   approvals   Approval[]
+  pir         Pir?
 }
 
 enum ChangeType {
@@ -338,9 +402,11 @@ model Approval {
   id              String         @id @default(cuid())
   changeRequestId String
   approverId      String
+  delegatedToId   String?
   status          ApprovalStatus @default(PENDING)
   comment         String?
   decidedAt       DateTime?
+  escalateAfter   DateTime?
   createdAt       DateTime       @default(now())
 
   changeRequest ChangeRequest @relation(fields: [changeRequestId], references: [id], onDelete: Cascade)
@@ -353,26 +419,69 @@ enum ApprovalStatus {
   REJECTED
 }
 
+// ─── POST-IMPLEMENTATION REVIEW ─────────────────────────────────────────────
+
+model Pir {
+  id              String    @id @default(cuid())
+  tenantId        String
+  changeRequestId String    @unique
+  outcome         PirOutcome
+  notes           String?   @db.Text
+  completedAt     DateTime?
+  reminderSentAt  DateTime?
+  createdAt       DateTime  @default(now())
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  changeRequest ChangeRequest @relation(fields: [changeRequestId], references: [id], onDelete: Cascade)
+}
+
+enum PirOutcome {
+  SUCCESSFUL
+  PARTIAL
+  FAILED
+}
+
+// ─── FREEZE WINDOW ──────────────────────────────────────────────────────────
+
+model FreezeWindow {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  startDate DateTime
+  endDate   DateTime
+  reason    String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
 // ─── ASSET ───────────────────────────────────────────────────────────────────
 
 model Asset {
-  id           String      @id @default(cuid())
-  tenantId     String
-  name         String
-  type         AssetType
-  status       AssetStatus @default(IN_STOCK)
-  serialNumber String?
-  assignedToId String?
-  location     String?
-  department   String?
-  purchaseDate DateTime?
-  warrantyEnd  DateTime?
-  cost         Float?
-  meta         Json?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  id                 String             @id @default(cuid())
+  tenantId           String
+  name               String
+  type               AssetType
+  status             AssetStatus        @default(IN_STOCK)
+  serialNumber       String?
+  assignedToId       String?
+  location           String?
+  department         String?
+  purchaseDate       DateTime?
+  warrantyEnd        DateTime?
+  cost               Float?
+  salvageValue       Float?
+  depreciationMethod DepreciationMethod @default(STRAIGHT_LINE)
+  licenseType        LicenseType?
+  licenseTotalSeats  Int?
+  licenseUsedSeats   Int?
+  licenseExpiryDate  DateTime?
+  meta               Json?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sourceRelations CiRelationship[] @relation("CiSource")
+  targetRelations CiRelationship[] @relation("CiTarget")
 }
 
 enum AssetType {
@@ -391,6 +500,45 @@ enum AssetStatus {
   DISPOSED
 }
 
+enum DepreciationMethod {
+  STRAIGHT_LINE
+  DECLINING_BALANCE
+  NONE
+}
+
+enum LicenseType {
+  PER_SEAT
+  PER_DEVICE
+  VOLUME
+  SUBSCRIPTION
+  OEM
+}
+
+// ─── CMDB CI RELATIONSHIPS ──────────────────────────────────────────────────
+
+model CiRelationship {
+  id               String           @id @default(cuid())
+  tenantId         String
+  sourceAssetId    String
+  targetAssetId    String
+  relationshipType CiRelationType
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  source Asset  @relation("CiSource", fields: [sourceAssetId], references: [id], onDelete: Cascade)
+  target Asset  @relation("CiTarget", fields: [targetAssetId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceAssetId, targetAssetId, relationshipType])
+}
+
+enum CiRelationType {
+  RUNS_ON
+  CONNECTS_TO
+  HOSTED_ON
+  DEPENDS_ON
+  MANAGED_BY
+  PART_OF
+}
+
 // ─── SERVICE CATALOG ─────────────────────────────────────────────────────────
 
 model CatalogItem {
@@ -404,6 +552,9 @@ model CatalogItem {
   requiresApproval Boolean  @default(false)
   active           Boolean  @default(true)
   formSchema       Json?
+  visibilityRoles  Role[]
+  availableFrom    DateTime?
+  availableTo      DateTime?
   createdAt        DateTime @default(now())
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -412,21 +563,25 @@ model CatalogItem {
 // ─── KNOWLEDGE BASE ──────────────────────────────────────────────────────────
 
 model KbArticle {
-  id         String          @id @default(cuid())
-  tenantId   String
-  title      String
-  body       String          @db.Text
-  status     KbArticleStatus @default(DRAFT)
-  authorId   String
-  viewCount  Int             @default(0)
-  thumbsUp   Int             @default(0)
-  thumbsDown Int             @default(0)
-  tags       String[]
-  createdAt  DateTime        @default(now())
-  updatedAt  DateTime        @updatedAt
+  id           String          @id @default(cuid())
+  tenantId     String
+  title        String
+  body         String          @db.Text
+  status       KbArticleStatus @default(DRAFT)
+  authorId     String
+  categoryId   String?
+  viewCount    Int             @default(0)
+  thumbsUp     Int             @default(0)
+  thumbsDown   Int             @default(0)
+  tags         String[]
+  nextReviewAt DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  author User   @relation(fields: [authorId], references: [id])
+  tenant   Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  author   User               @relation(fields: [authorId], references: [id])
+  versions KbArticleVersion[]
+  comments KbComment[]
 }
 
 enum KbArticleStatus {
@@ -436,18 +591,54 @@ enum KbArticleStatus {
   ARCHIVED
 }
 
+model KbArticleVersion {
+  id        String   @id @default(cuid())
+  articleId String
+  title     String
+  body      String   @db.Text
+  version   Int
+  createdAt DateTime @default(now())
+
+  article KbArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+}
+
+model KbComment {
+  id        String   @id @default(cuid())
+  articleId String
+  authorId  String
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+
+  article KbArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+}
+
 // ─── NOTIFICATION ────────────────────────────────────────────────────────────
 
 model Notification {
-  id        String   @id @default(cuid())
+  id        String           @id @default(cuid())
+  tenantId  String
   userId    String
+  type      NotificationType @default(GENERAL)
   title     String
   body      String
-  read      Boolean  @default(false)
+  read      Boolean          @default(false)
   link      String?
-  createdAt DateTime @default(now())
+  createdAt DateTime         @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum NotificationType {
+  GENERAL
+  TICKET_ASSIGNED
+  TICKET_UPDATED
+  SLA_WARNING
+  SLA_BREACH
+  APPROVAL_REQUIRED
+  CHANGE_SCHEDULED
+  PIR_REMINDER
+  KEDB_EXPIRY
 }
 
 // ─── ANNOUNCEMENT ────────────────────────────────────────────────────────────
@@ -460,6 +651,33 @@ model Announcement {
   active    Boolean   @default(true)
   expiresAt DateTime?
   createdAt DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// ─── WEBHOOK CONFIG (OUTBOUND) ──────────────────────────────────────────────
+
+model WebhookConfig {
+  id       String   @id @default(cuid())
+  tenantId String
+  name     String
+  url      String
+  secret   String?
+  events   String[]
+  active   Boolean  @default(true)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// ─── API KEY ────────────────────────────────────────────────────────────────
+
+model ApiKey {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  key       String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
