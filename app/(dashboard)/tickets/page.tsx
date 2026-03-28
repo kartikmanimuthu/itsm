@@ -8,12 +8,18 @@ import { Input } from "@/components/ui/input";
 import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Ticket } from "@/app/generated/prisma";
+import { getSlaStatus } from "@/lib/sla";
 
 const PRIORITY_COLOR: Record<string, "destructive" | "secondary" | "outline" | "default"> = {
   CRITICAL: "destructive", HIGH: "destructive", MEDIUM: "secondary", LOW: "outline",
 };
 const STATUS_COLOR: Record<string, "destructive" | "secondary" | "outline" | "default"> = {
   OPEN: "secondary", IN_PROGRESS: "default", PENDING: "outline", RESOLVED: "secondary", CLOSED: "outline",
+};
+const SLA_DOT: Record<string, string> = {
+  ok: "bg-green-500",
+  warning: "bg-amber-500",
+  breached: "bg-red-500",
 };
 
 type TicketRow = Ticket & {
@@ -85,26 +91,35 @@ export default async function TicketsPage({
             <p className="text-sm text-muted-foreground text-center py-12">No tickets found.</p>
           ) : (
             <div className="divide-y">
-              {tickets.map((t: TicketRow) => (
-                <Link
-                  key={t.id}
-                  href={`/tickets/${t.id}`}
-                  className="flex items-center gap-4 px-4 py-3 hover:bg-muted/50 transition-colors"
-                >
-                  <span className="text-xs text-muted-foreground w-14 shrink-0">#{t.number}</span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">{t.title}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {t.category?.name ?? "Uncategorized"} · {t.createdBy.name}
-                      {t.assignedTo && ` → ${t.assignedTo.name}`}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Badge variant={PRIORITY_COLOR[t.priority]} className="text-xs">{t.priority}</Badge>
-                    <Badge variant={STATUS_COLOR[t.status]} className="text-xs">{t.status.replace("_", " ")}</Badge>
-                  </div>
-                </Link>
-              ))}
+              {tickets.map((t: TicketRow) => {
+                const slaStatus = getSlaStatus(t.slaDueAt, t.status);
+                return (
+                  <Link
+                    key={t.id}
+                    href={`/tickets/${t.id}`}
+                    className="flex items-center gap-4 px-4 py-3 hover:bg-muted/50 transition-colors"
+                  >
+                    <span className="text-xs text-muted-foreground w-14 shrink-0">#{t.number}</span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium truncate">{t.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {t.category?.name ?? "Uncategorized"} · {t.createdBy.name}
+                        {t.assignedTo && ` → ${t.assignedTo.name}`}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {t.slaDueAt && (
+                        <span
+                          className={cn("w-2 h-2 rounded-full shrink-0", SLA_DOT[slaStatus])}
+                          title={`SLA: ${slaStatus}`}
+                        />
+                      )}
+                      <Badge variant={PRIORITY_COLOR[t.priority]} className="text-xs">{t.priority}</Badge>
+                      <Badge variant={STATUS_COLOR[t.status]} className="text-xs">{t.status.replace("_", " ")}</Badge>
+                    </div>
+                  </Link>
+                );
+              })}
             </div>
           )}
         </CardContent>

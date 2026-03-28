@@ -6,6 +6,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const tenantId = (session.user as any).tenantId as string;
+  const role = (session.user as any).role as string;
   const { id } = await params;
 
   const ticket = await prisma.ticket.findFirst({
@@ -14,12 +15,45 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       assignedTo: { select: { name: true, email: true } },
       createdBy: { select: { name: true, email: true } },
       category: { select: { name: true } },
+      parent: { select: { id: true, number: true, title: true } },
+      children: { select: { id: true, number: true, title: true, status: true } },
       comments: { orderBy: { createdAt: "asc" } },
       activities: { orderBy: { createdAt: "desc" }, take: 20 },
     },
   });
   if (!ticket) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  return NextResponse.json(ticket);
+
+  // Lazy on-hold auto-resume: if onHoldUntil has elapsed and status is PENDING, transition to OPEN
+  if (ticket.status === "PENDING" && ticket.onHoldUntil && new Date() > new Date(ticket.onHoldUntil)) {
+    const pausedMs = ticket.slaPausedAt ? Date.now() - new Date(ticket.slaPausedAt).getTime() : 0;
+    await prisma.ticket.update({
+      where: { id },
+      data: {
+        status: "OPEN",
+        onHoldUntil: null,
+        onHoldReason: null,
+        slaPausedAt: null,
+        ...(ticket.slaDueAt && pausedMs > 0
+          ? { slaDueAt: new Date(new Date(ticket.slaDueAt).getTime() + pausedMs) }
+          : {}),
+      },
+    });
+    await prisma.activity.create({
+      data: { ticketId: id, actorId: ticket.createdById, action: "auto_resumed", meta: { reason: "onHoldUntil elapsed" } },
+    });
+    ticket.status = "OPEN";
+    ticket.onHoldUntil = null;
+    ticket.onHoldReason = null;
+  }
+
+  // Filter internal comments for end-users
+  const isEndUser = role === "END_USER";
+  const filteredTicket = {
+    ...ticket,
+    comments: isEndUser ? ticket.comments.filter((c) => !c.internal) : ticket.comments,
+  };
+
+  return NextResponse.json(filteredTicket);
 }
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -30,27 +64,34 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const { id } = await params;
 
   const body = await req.json();
-  const allowed = ["status", "priority", "impact", "urgency", "assignedToId", "teamId", "categoryId", "slaPolicyId", "onHoldUntil", "onHoldReason", "problemId", "cc"];
+  const allowed = ["status", "priority", "impact", "urgency", "assignedToId", "teamId", "categoryId", "slaPolicyId", "onHoldUntil", "onHoldReason", "problemId", "cc", "parentId"];
   const data: Record<string, unknown> = {};
   for (const key of allowed) {
     if (key in body) data[key] = body[key];
   }
   if (body.status === "CLOSED") data.closedAt = new Date();
 
-  // Recalculate priority if impact or urgency changed
-  if (body.impact || body.urgency) {
-    const { calculatePriority } = await import("@/lib/priority-matrix");
-    const ticket0 = await prisma.ticket.findFirst({ where: { id, tenantId } });
-    if (ticket0) {
-      data.priority = calculatePriority(body.impact ?? ticket0.impact, body.urgency ?? ticket0.urgency);
-    }
-  }
-
   const ticket = await prisma.ticket.findFirst({
     where: { id, tenantId },
     include: { slaPolicy: true },
   });
   if (!ticket) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  // Auto-create CSAT survey on closure
+  if (body.status === "CLOSED" && ticket.status !== "CLOSED") {
+    const existingSurvey = await prisma.csatSurvey.findUnique({ where: { ticketId: id } });
+    if (!existingSurvey) {
+      await prisma.csatSurvey.create({
+        data: { tenantId, ticketId: id, userId: ticket.createdById, rating: 0 },
+      });
+    }
+  }
+
+  // Recalculate priority if impact or urgency changed
+  if (body.impact || body.urgency) {
+    const { calculatePriority } = await import("@/lib/priority-matrix");
+    data.priority = calculatePriority(body.impact ?? ticket.impact, body.urgency ?? ticket.urgency);
+  }
 
   // SLA pause when moving to PENDING
   if (body.status === "PENDING" && ticket.status !== "PENDING" && !ticket.slaPausedAt) {

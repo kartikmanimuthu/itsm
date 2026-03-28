@@ -64,7 +64,17 @@ export async function POST(req: Request) {
 
   let slaDueAt: Date | undefined;
   if (slaPolicy) {
-    slaDueAt = calculateSlaDueAt(new Date(), slaPolicy.resolutionMinutes, slaPolicy.businessHoursOnly);
+    // Fetch holidays for business-hours-aware SLA calculation
+    const holidays = await prisma.holidayCalendar.findMany({
+      where: { tenantId },
+      select: { date: true },
+    });
+    slaDueAt = calculateSlaDueAt(
+      new Date(),
+      slaPolicy.resolutionMinutes,
+      slaPolicy.businessHoursOnly,
+      holidays.map((h) => new Date(h.date))
+    );
   }
 
   const ticket = await prisma.ticket.create({

@@ -6,9 +6,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { buttonVariants } from "@/lib/button-variants";
 import Link from "next/link";
-import { ArrowLeft, Clock, User, Tag } from "lucide-react";
+import { ArrowLeft, Clock, User, Tag, GitBranch } from "lucide-react";
 import { TicketComments } from "@/components/ticket-comments";
 import { SlaCountdown } from "@/components/sla-countdown";
+import { TicketStatusForm } from "@/components/ticket-status-form";
 import { cn } from "@/lib/utils";
 import type { Comment } from "@/app/generated/prisma";
 
@@ -31,12 +32,22 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
       createdBy: { select: { id: true, name: true, email: true } },
       category: { select: { name: true } },
       slaPolicy: { select: { name: true, resolutionMinutes: true } },
+      parent: { select: { id: true, number: true, title: true } },
+      children: { select: { id: true, number: true, title: true, status: true } },
       comments: { orderBy: { createdAt: "asc" } },
       activities: { orderBy: { createdAt: "desc" }, take: 10 },
     },
   });
 
   if (!ticket) notFound();
+
+  // Fetch users for @mention autocomplete
+  const users = await prisma.user.findMany({
+    where: { tenantId, active: true },
+    select: { id: true, name: true },
+  });
+
+  const isResumePending = ticket.status === "PENDING" && ticket.onHoldUntil && new Date() > new Date(ticket.onHoldUntil);
 
   return (
     <div className="max-w-4xl space-y-4">
@@ -55,19 +66,54 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader><CardTitle className="text-sm">Description</CardTitle></CardHeader>
             <CardContent>
-              <p className="text-sm whitespace-pre-wrap">{ticket.description || "No description provided."}</p>
+              {ticket.description
+                ? <div className="text-sm prose prose-sm max-w-none dark:prose-invert" dangerouslySetInnerHTML={{ __html: ticket.description }} />
+                : <p className="text-sm text-muted-foreground">No description provided.</p>
+              }
             </CardContent>
           </Card>
-          <TicketComments ticketId={ticket.id} comments={ticket.comments as Comment[]} />
+
+          {/* Parent ticket */}
+          {ticket.parent && (
+            <Card>
+              <CardHeader><CardTitle className="text-sm flex items-center gap-2"><GitBranch className="w-3.5 h-3.5" />Parent Ticket</CardTitle></CardHeader>
+              <CardContent>
+                <Link href={`/tickets/${ticket.parent.id}`} className="text-sm hover:underline text-primary">
+                  #{ticket.parent.number} — {ticket.parent.title}
+                </Link>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Child tickets */}
+          {ticket.children.length > 0 && (
+            <Card>
+              <CardHeader><CardTitle className="text-sm flex items-center gap-2"><GitBranch className="w-3.5 h-3.5" />Child Tickets ({ticket.children.length})</CardTitle></CardHeader>
+              <CardContent className="space-y-1">
+                {ticket.children.map((child) => (
+                  <div key={child.id} className="flex items-center gap-2">
+                    <Link href={`/tickets/${child.id}`} className="text-sm hover:underline text-primary flex-1">
+                      #{child.number} — {child.title}
+                    </Link>
+                    <Badge variant={STATUS_COLOR[child.status]} className="text-xs">{child.status.replace("_", " ")}</Badge>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          <TicketComments ticketId={ticket.id} comments={ticket.comments as Comment[]} users={users} />
         </div>
 
         <div className="space-y-4">
           <Card>
             <CardContent className="pt-4 space-y-3 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Status</span>
-                <Badge variant={STATUS_COLOR[ticket.status]}>{ticket.status.replace("_", " ")}</Badge>
-              </div>
+              <TicketStatusForm
+                ticketId={ticket.id}
+                currentStatus={ticket.status}
+                onHoldUntil={ticket.onHoldUntil}
+                onHoldReason={ticket.onHoldReason}
+              />
               <Separator />
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Priority</span>
@@ -104,6 +150,15 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
               {ticket.slaBreached && (
                 <Badge variant="destructive" className="text-xs">SLA Breached</Badge>
               )}
+              {ticket.onHoldReason && (
+                <>
+                  <Separator />
+                  <div>
+                    <p className="text-xs text-muted-foreground">On-hold reason</p>
+                    <p className="text-xs mt-0.5">{ticket.onHoldReason}</p>
+                  </div>
+                </>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -111,3 +166,4 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
     </div>
   );
 }
+

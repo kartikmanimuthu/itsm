@@ -21,6 +21,33 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     },
   });
   if (!problem) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  // KEDB expiry notification — lazy check on fetch
+  if (problem.isKnownError && problem.expiryDate && new Date(problem.expiryDate) < new Date() && problem.ownerId) {
+    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const existing = await prisma.notification.findFirst({
+      where: {
+        tenantId,
+        userId: problem.ownerId,
+        type: "KEDB_EXPIRY",
+        link: `/problems/${id}`,
+        createdAt: { gte: oneDayAgo },
+      },
+    });
+    if (!existing) {
+      await prisma.notification.create({
+        data: {
+          tenantId,
+          userId: problem.ownerId,
+          type: "KEDB_EXPIRY",
+          title: "Known Error review required",
+          body: `${problem.title} has passed its expiry date`,
+          link: `/problems/${id}`,
+        },
+      });
+    }
+  }
+
   return NextResponse.json(problem);
 }
 

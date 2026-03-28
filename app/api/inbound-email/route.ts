@@ -13,6 +13,26 @@ export async function POST(req: Request) {
   const admin = await prisma.user.findFirst({ where: { tenantId: tenant.id, role: "IT_ADMIN" } });
   if (!admin) return NextResponse.json({ error: "No admin found" }, { status: 404 });
 
+  // Email threading: check if subject is a reply to an existing ticket (Re: [Ticket #N])
+  const threadMatch = String(subject).match(/\[Ticket #(\d+)\]/i);
+  if (threadMatch) {
+    const ticketNumber = parseInt(threadMatch[1]);
+    const existing = await prisma.ticket.findFirst({
+      where: { tenantId: tenant.id, number: ticketNumber },
+    });
+    if (existing) {
+      const comment = await prisma.comment.create({
+        data: {
+          ticketId: existing.id,
+          authorId: admin.id,
+          body: `From: ${from ?? "unknown"}\n\n${body ?? ""}`,
+          internal: false,
+        },
+      });
+      return NextResponse.json({ ticketId: existing.id, number: existing.number, commentId: comment.id }, { status: 200 });
+    }
+  }
+
   const last = await prisma.ticket.findFirst({
     where: { tenantId: tenant.id },
     orderBy: { number: "desc" },

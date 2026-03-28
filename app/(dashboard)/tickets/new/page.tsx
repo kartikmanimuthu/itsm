@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/lib/button-variants";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +14,12 @@ import { ArrowLeft, Paperclip, X, AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { KedbSuggestions } from "@/components/kedb-suggestions";
+import dynamic from "next/dynamic";
+
+const TipTapEditor = dynamic(
+  () => import("@/components/tiptap-editor").then((m) => m.TipTapEditor),
+  { ssr: false }
+);
 
 type Category = { id: string; name: string; parentId: string | null };
 type DuplicateTicket = {
@@ -150,9 +155,9 @@ export default function NewTicketPage() {
   function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const selected = e.target.files;
     if (!selected) return;
-    const newFiles = Array.from(selected).filter((f) => f.size <= 10 * 1024 * 1024);
+    const newFiles = Array.from(selected).filter((f) => f.size <= 50 * 1024 * 1024);
     if (newFiles.length < (selected.length)) {
-      toast.error("Some files exceeded 10MB limit and were skipped");
+      toast.error("Some files exceeded 50MB limit and were skipped");
     }
     setFiles((prev) => [...prev, ...newFiles]);
     e.target.value = "";
@@ -325,12 +330,10 @@ export default function NewTicketPage() {
 
             <div className="space-y-2">
               <Label htmlFor="description">Description</Label>
-              <Textarea
-                id="description"
-                placeholder="Detailed description, steps to reproduce, impact..."
-                rows={5}
+              <TipTapEditor
                 value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                onChange={(v) => setForm({ ...form, description: v })}
+                placeholder="Detailed description, steps to reproduce, impact…"
               />
             </div>
 
@@ -383,7 +386,7 @@ export default function NewTicketPage() {
                   <Paperclip className="w-4 h-4 mr-1" />
                   Attach Files
                 </Button>
-                <span className="text-xs text-muted-foreground">Max 10MB per file</span>
+                <span className="text-xs text-muted-foreground">Max 50MB per file</span>
                 <input
                   ref={fileInputRef}
                   type="file"

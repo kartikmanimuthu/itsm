@@ -9,9 +9,9 @@ export async function login(
   opts: { email?: string; password?: string; tenantSlug?: string } = {},
 ) {
   const {
-    email = 'admin@acme.com',
+    email = 'admin@demo.com',
     password = 'password123',
-    tenantSlug = 'acme',
+    tenantSlug = 'demo',
   } = opts;
 
   await page.goto('/login');

@@ -17,11 +17,7 @@ export async function autoAssignTicket(
         members: {
           include: {
             user: {
-              select: {
-                id: true,
-                active: true,
-                _count: { select: { assignedTickets: { where: { status: { in: ["OPEN", "IN_PROGRESS"] } } } } },
-              },
+              select: { id: true, active: true, lastAssignedAt: true },
             },
           },
         },
@@ -32,30 +28,32 @@ export async function autoAssignTicket(
       const team = teamsWithCategory[0];
       const activeMembers = team.members
         .filter((m) => m.user.active)
-        .sort((a, b) => a.user._count.assignedTickets - b.user._count.assignedTickets);
+        .sort((a, b) => {
+          const aTime = a.user.lastAssignedAt?.getTime() ?? 0;
+          const bTime = b.user.lastAssignedAt?.getTime() ?? 0;
+          return aTime - bTime;
+        });
 
       if (activeMembers.length > 0) {
-        return {
-          assignedToId: activeMembers[0].user.id,
-          teamId: team.id,
-        };
+        const assignee = activeMembers[0].user;
+        await prisma.user.update({
+          where: { id: assignee.id },
+          data: { lastAssignedAt: new Date() },
+        });
+        return { assignedToId: assignee.id, teamId: team.id };
       }
       return { assignedToId: null, teamId: team.id };
     }
   }
 
-  // Fallback: round-robin across all teams
+  // Fallback: round-robin across all teams by lastAssignedAt
   const teams = await prisma.team.findMany({
     where: { tenantId },
     include: {
       members: {
         include: {
           user: {
-            select: {
-              id: true,
-              active: true,
-              _count: { select: { assignedTickets: { where: { status: { in: ["OPEN", "IN_PROGRESS"] } } } } },
-            },
+            select: { id: true, active: true, lastAssignedAt: true },
           },
         },
       },
@@ -65,13 +63,19 @@ export async function autoAssignTicket(
   for (const team of teams) {
     const activeMembers = team.members
       .filter((m) => m.user.active)
-      .sort((a, b) => a.user._count.assignedTickets - b.user._count.assignedTickets);
+      .sort((a, b) => {
+        const aTime = a.user.lastAssignedAt?.getTime() ?? 0;
+        const bTime = b.user.lastAssignedAt?.getTime() ?? 0;
+        return aTime - bTime;
+      });
 
     if (activeMembers.length > 0) {
-      return {
-        assignedToId: activeMembers[0].user.id,
-        teamId: team.id,
-      };
+      const assignee = activeMembers[0].user;
+      await prisma.user.update({
+        where: { id: assignee.id },
+        data: { lastAssignedAt: new Date() },
+      });
+      return { assignedToId: assignee.id, teamId: team.id };
     }
   }
 

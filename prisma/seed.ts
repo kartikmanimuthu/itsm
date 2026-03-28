@@ -1,4 +1,4 @@
-import { PrismaClient, Role, Priority, TicketStatus, Impact, Urgency, AssetType, AssetStatus, ChangeType, ChangeStatus, KbArticleStatus, ProblemStatus } from "../app/generated/prisma";
+import { PrismaClient, Role, Priority, TicketStatus, Impact, Urgency, AssetType, AssetStatus, ChangeType, ChangeStatus, KbArticleStatus, ProblemStatus } from "../app/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcryptjs";
 import "dotenv/config";

@@ -6,7 +6,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { Problem } from "@/app/generated/prisma";
 
 const STATUS_COLOR: Record<string, "destructive" | "secondary" | "outline" | "default"> = {
   OPEN: "secondary", INVESTIGATION: "default", KNOWN_ERROR: "destructive",
@@ -21,7 +20,11 @@ export default async function ProblemsPage() {
     where: { tenantId },
     orderBy: { createdAt: "desc" },
     take: 50,
-  }) as Problem[];
+    include: {
+      owner: { select: { name: true } },
+      _count: { select: { tickets: true } },
+    },
+  });
 
   return (
     <div className="space-y-4">
@@ -41,19 +44,23 @@ export default async function ProblemsPage() {
             <p className="text-sm text-muted-foreground text-center py-12">No problem records yet.</p>
           ) : (
             <div className="divide-y">
-              {problems.map((p: Problem) => (
-                <div key={p.id} className="flex items-center gap-4 px-4 py-3">
+              {problems.map((p) => (
+                <Link
+                  key={p.id}
+                  href={`/problems/${p.id}`}
+                  className="flex items-center gap-4 px-4 py-3 hover:bg-muted/50 transition-colors"
+                >
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{p.title}</p>
                     <p className="text-xs text-muted-foreground">
                       {p.isKnownError ? "Known Error · " : ""}
-                      {new Date(p.createdAt).toLocaleDateString()}
+                      {p.owner?.name ?? "Unassigned"} · {p._count.tickets} incident{p._count.tickets !== 1 ? "s" : ""} · {new Date(p.createdAt).toLocaleDateString()}
                     </p>
                   </div>
                   <Badge variant={STATUS_COLOR[p.status]} className="text-xs shrink-0">
                     {p.status.replace("_", " ")}
                   </Badge>
-                </div>
+                </Link>
               ))}
             </div>
           )}

@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { Lock, Globe } from "lucide-react";
 
@@ -18,11 +19,55 @@ interface Comment {
   createdAt: Date;
 }
 
-export function TicketComments({ ticketId, comments: initial }: { ticketId: string; comments: Comment[] }) {
+interface User {
+  id: string;
+  name: string | null;
+}
+
+export function TicketComments({
+  ticketId,
+  comments: initial,
+  users = [],
+}: {
+  ticketId: string;
+  comments: Comment[];
+  users?: User[];
+}) {
   const [comments, setComments] = useState(initial);
   const [body, setBody] = useState("");
   const [internal, setInternal] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionStart, setMentionStart] = useState<number>(-1);
+
+  const mentionMatches = mentionQuery !== null
+    ? users.filter((u) => u.name?.toLowerCase().includes(mentionQuery.toLowerCase())).slice(0, 5)
+    : [];
+
+  function handleBodyChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
+    const val = e.target.value;
+    setBody(val);
+
+    // Detect @mention trigger
+    const cursor = e.target.selectionStart ?? val.length;
+    const textBefore = val.slice(0, cursor);
+    const atIdx = textBefore.lastIndexOf("@");
+    if (atIdx !== -1 && !textBefore.slice(atIdx).includes(" ")) {
+      setMentionQuery(textBefore.slice(atIdx + 1));
+      setMentionStart(atIdx);
+    } else {
+      setMentionQuery(null);
+      setMentionStart(-1);
+    }
+  }
+
+  function insertMention(name: string) {
+    const before = body.slice(0, mentionStart);
+    const after = body.slice(mentionStart + 1 + (mentionQuery?.length ?? 0));
+    setBody(`${before}@${name} ${after}`);
+    setMentionQuery(null);
+    setMentionStart(-1);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -64,12 +109,28 @@ export function TicketComments({ ticketId, comments: initial }: { ticketId: stri
         ))}
 
         <form onSubmit={submit} className="space-y-3 pt-2 border-t">
-          <Textarea
-            placeholder="Write a comment…"
-            rows={3}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-          />
+          <div className="relative">
+            <Textarea
+              placeholder="Write a comment… Use @name to mention someone"
+              rows={3}
+              value={body}
+              onChange={handleBodyChange}
+            />
+            {mentionMatches.length > 0 && (
+              <div className="absolute z-10 left-0 mt-1 w-48 rounded-md border bg-popover shadow-md">
+                {mentionMatches.map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    className="w-full px-3 py-1.5 text-left text-sm hover:bg-muted"
+                    onClick={() => insertMention(u.name ?? u.id)}
+                  >
+                    {u.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Switch id="internal" checked={internal} onCheckedChange={setInternal} />
